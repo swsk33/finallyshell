@@ -1,0 +1,56 @@
+name: Test Arch Linux packages
+
+# Fork-only dry run of the preview build. Never create a tag or release.
+on:
+  push:
+    branches: [chore/test-arch-packages]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: test-arch-packages
+  cancel-in-progress: true
+
+jobs:
+  build:
+    if: github.repository == 'swsk33/finallyshell'
+    uses: ./.github/workflows/build.yml
+    with:
+      version: '0.6.1-preview.7'
+      sign: false
+
+  verify:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: build-*
+          path: upload
+          merge-multiple: true
+      - name: Check both Linux targets and generate checksums
+        shell: bash
+        run: |
+          # Expect MyGo's distinct Arch, Debian and archive version formats.
+          # Like preview.yml, replace the Debian tilde before checksumming.
+          mkdir linux
+          for file in install.sh \
+            finallyshell-0.6.1preview.7-1-{x86_64,aarch64}.pkg.tar.zst \
+            finallyshell_0.6.1~preview.7_{amd64,arm64}.deb \
+            finallyshell-0.6.1-preview.7-linux-{amd64,arm64}.tar.gz; do
+            if [[ ! -s "upload/$file" ]]; then
+              echo "::error::Missing or empty Linux artifact: $file"
+              exit 1
+            fi
+            mv "upload/$file" "linux/${file//\~/.}"
+          done
+          cd linux
+          sha256sum * > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v7
+        with:
+          name: linux-packages
+          path: linux/
+          if-no-files-found: error
+          retention-days: 7
